@@ -111,3 +111,98 @@ chat.codiva.cl {
 
     encode gzip zstd
 }
+
+# ---------------------------------------------------------------------------
+# portafolio.codiva.cl — demos de producto bajo prefijo de ruta
+#
+# Cada demo vive en su propio subdirectorio y su propio contenedor, de modo
+# que un subdominio nuevo no hace falta por cada proyecto.
+#
+#   /distrito-carne/  → 127.0.0.1:8024  (tienda de carnicería)
+#
+# OJO: el prefijo NO se quita con uri strip_prefix. La app Astro corre con
+# BASE_PATH=/distrito-carne y espera recibir la ruta completa; quitarlo haría
+# que todas las rutas internas dieran 404.
+#
+# El panel de cada demo se protege en la propia aplicación (cookie firmada),
+# no aquí: así hay formulario propio, cierre de sesión y la contraseña no
+# viaja en cada petición como haría basic_auth.
+# ---------------------------------------------------------------------------
+
+portafolio.codiva.cl {
+    handle /distrito-carne/* {
+        reverse_proxy 127.0.0.1:8024 {
+            header_up X-Real-IP {remote_host}
+        }
+    }
+
+    # Sin la barra final el navegador pediría /distrito-carne y Astro, con
+    # trailingSlash: 'always', respondería 404.
+    redir /distrito-carne /distrito-carne/ permanent
+
+    # Codiva PlantUML: editor de diagramas con motor de render propio.
+    #
+    # El JAR de PlantUML corre en otro contenedor SIN puerto publicado: solo
+    # la app de Astro lo alcanza, por la red interna de Docker. Un PlantUML
+    # expuesto a internet ejecuta includes remotos ajenos.
+    handle /codiva-plantuml/* {
+        reverse_proxy 127.0.0.1:8025 {
+            header_up X-Real-IP {remote_host}
+        }
+    }
+    redir /codiva-plantuml /codiva-plantuml/ permanent
+
+    # Índice del portafolio.
+    #
+    # Antes la raíz redirigía a la única demo que había. Con dos, hace falta
+    # una página que las liste: redirigir a una esconde la otra.
+    #
+    # `handle /` NO funciona aquí: Caddy lo trata como prefijo y devolvería
+    # 200 con cuerpo vacío. El matcher `path /` sí distingue la ruta exacta.
+    @raiz path /
+    handle @raiz {
+        respond `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portafolio Codiva — demos funcionales</title>
+<meta name="description" content="Demos funcionales de soluciones desarrolladas por Codiva.">
+<style>
+body{font-family:Inter,system-ui,-apple-system,sans-serif;max-width:42rem;
+margin:0 auto;padding:3rem 1.5rem;color:#141A26;line-height:1.65;background:#F6F7FA}
+h1{font-size:1.6rem;margin:0 0 .4rem}
+.sub{color:#555E70;margin:0 0 2.2rem}
+.d{background:#fff;border:1px solid #DDE1EA;border-radius:10px;
+padding:1.1rem 1.3rem;margin-bottom:1rem}
+.d h2{font-size:1.1rem;margin:0 0 .3rem}
+.d h2 a{color:#14326E;text-decoration:none}
+.d h2 a:hover{text-decoration:underline}
+.d p{margin:0;color:#555E70;font-size:.94rem}
+footer{margin-top:2.5rem;font-size:.84rem;color:#555E70}
+footer a{color:#14326E}
+</style></head><body>
+<h1>Portafolio Codiva</h1>
+<p class="sub">Demos funcionales. Los datos y precios son ficticios: no se
+vende nada ni se procesan pedidos reales.</p>
+
+<div class="d">
+<h2><a href="/codiva-plantuml/">Codiva PlantUML</a></h2>
+<p>Editor de diagramas UML en línea. Motor de render propio: errores con
+número de línea y vista previa en ~25 ms.</p>
+</div>
+
+<div class="d">
+<h2><a href="/distrito-carne/">Distrito Carne</a></h2>
+<p>Tienda de carnicería de barrio. Venta por kilo, carrito, pedidos sin
+registro y panel de administración para el dueño.</p>
+</div>
+
+<footer><a href="https://codiva.cl">codiva.cl</a></footer>
+</body></html>` 200
+    }
+
+    handle {
+        error 404
+    }
+
+    encode gzip zstd
+}
+
