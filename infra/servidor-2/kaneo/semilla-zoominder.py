@@ -1,199 +1,207 @@
 #!/usr/bin/env python3
-"""Kaneo: limpia lo de pruebas y crea el proyecto ZooMinder con su épica y tareas de setup.
+"""Kaneo: ZooMinder Clinic project with its epic and initial setup tasks (in English).
 
-Idempotente: si el proyecto ya existe no duplica tareas (busca por título).
-Kaneo no tiene «épicas»: la épica es una tarea madre con etiqueta `épica` y las
-demás cuelgan de ella como subtareas (relación `subtask`), con su progreso.
+Idempotent. Tasks are matched by their key (the part before " · ", e.g. "FE-01.1"),
+so re-running updates titles and descriptions in place instead of duplicating them,
+and task numbers (ZM-1…) and relations are preserved.
+
+Kaneo has no native "epic": the epic is a parent task labelled `epic`, and the rest
+hang from it as subtasks (`subtask` relation), which gives the progress counter.
+
+Auth: API key of Carlos's account (x-api-key), never his password.
 """
-import json, sys, urllib.request, urllib.error, http.cookiejar
+import json, sys, urllib.request, urllib.error
 
 BASE = "https://board.codiva.cl"
-# Autenticación por API key (x-api-key) de la cuenta de Carlos: no usa su contraseña.
 CLAVE = json.load(open("/root/.secrets/kaneo-prueba-estado.json"))["api_key"]
-frasco = http.cookiejar.CookieJar()
-abrir = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(frasco))
 
-def api(metodo, ruta, cuerpo=None, esperado=(200, 201, 204)):
+def api(metodo, ruta, cuerpo=None):
     datos = json.dumps(cuerpo).encode() if cuerpo is not None else None
     r = urllib.request.Request(BASE + "/api" + ruta, data=datos, method=metodo,
                                headers={"Content-Type": "application/json", "Origin": BASE, "x-api-key": CLAVE})
     try:
-        with abrir.open(r, timeout=60) as resp:
+        with urllib.request.urlopen(r, timeout=60) as resp:
             cuerpo = resp.read()
             return json.loads(cuerpo) if cuerpo else None
     except urllib.error.HTTPError as e:
-        texto = (e.read() or b"")[:300].decode(errors="replace")
-        if e.code in esperado:
-            return None
-        sys.exit(f"ERROR {metodo} {ruta}: {e.code} {texto}")
+        sys.exit(f"ERROR {metodo} {ruta}: {e.code} {(e.read() or b'')[:300].decode(errors='replace')}")
 
-
-# ── 1. Limpieza de lo creado durante la validación del despliegue ──────────
+# ── 1. Cleanup of the deployment validation workspace ──────────────────────
 for w in api("GET", "/workspace"):
     if w["slug"] == "pruebas-despliegue":
         api("POST", "/auth/organization/delete", {"organizationId": w["id"]})
-        print("borrado espacio «Pruebas de despliegue»")
-# La API key «validacion-despliegue» que usa este script se borra a mano desde
-# Settings → API Keys: Kaneo exige sesión (no API key) para gestionar claves.
+        print("deleted workspace «Pruebas de despliegue»")
+# The «validacion-despliegue» API key is removed by hand in Settings → API Keys:
+# Kaneo requires a session (not an API key) to manage keys.
 
-ws = next(w for w in api("GET", "/workspace") if w["slug"] == "codiva")
-WID = ws["id"]
-# (Sin set-active: es de sesión y con API key falla. Cada llamada lleva el workspaceId.)
+WID = next(w for w in api("GET", "/workspace") if w["slug"] == "codiva")["id"]
 
-# ── 2. Etiquetas del espacio ───────────────────────────────────────────────
-ETIQUETAS = {"épica": "purple", "frontend": "blue", "backend": "green", "setup": "gray"}
-existentes = {l["name"]: l["id"] for l in api("GET", f"/label/workspace/{WID}")}
+# ── 2. Workspace labels (renaming the old Spanish one if present) ─────────
+ETIQUETAS = {"epic": "purple", "frontend": "blue", "backend": "green", "setup": "gray"}
+RENOMBRAR = {"épica": "epic"}
+# Kaneo keeps one workspace-level label definition (taskId = null) plus a copy per
+# task it is attached to. A rename must cover ALL rows with the old name, or the
+# picker keeps offering the old one.
+todas = api("GET", f"/label/workspace/{WID}")
+for viejo, nuevo in RENOMBRAR.items():
+    for l in todas:
+        if l["name"] == viejo:
+            api("PUT", f"/label/{l['id']}", {"name": nuevo, "color": ETIQUETAS[nuevo]})
+            print(f"label renamed: {viejo} → {nuevo} ({'definition' if l['taskId'] is None else 'on a task'})")
+# Workspace-level definitions only (taskId = null): those are what the picker offers.
+labels = {l["name"]: l["id"] for l in api("GET", f"/label/workspace/{WID}") if l["taskId"] is None}
 for nombre, color in ETIQUETAS.items():
-    if nombre not in existentes:
-        existentes[nombre] = api("POST", "/label", {"name": nombre, "color": color, "workspaceId": WID})["id"]
-print("etiquetas:", ", ".join(ETIQUETAS))
+    if nombre not in labels:
+        labels[nombre] = api("POST", "/label", {"name": nombre, "color": color, "workspaceId": WID})["id"]
 
-# ── 3. Proyecto ────────────────────────────────────────────────────────────
-proyectos = api("GET", f"/project?workspaceId={WID}")
-p = next((x for x in proyectos if x["slug"] == "ZM"), None)
+# ── 3. Project ─────────────────────────────────────────────────────────────
+p = next((x for x in api("GET", f"/project?workspaceId={WID}") if x["slug"] == "ZM"), None)
 if not p:
     p = api("POST", "/project", {"name": "ZooMinder Clinic", "workspaceId": WID, "icon": "Stethoscope", "slug": "ZM"})
 PID = p["id"]
 api("PUT", f"/project/{PID}", {
     "name": "ZooMinder Clinic", "icon": "Stethoscope", "slug": "ZM", "isPublic": False, "includeSubtasks": True,
-    "description": "Plataforma gratuita para pequeñas veterinarias: pacientes, tutores, consultas e historial clínico. "
-                   "MVP = épica EP01. Fuera de alcance por ahora: pagos, inventario, tienda, marketplace.",
+    "description": "Free platform for small veterinary clinics: patients, owners, consultations and medical records. "
+                   "MVP = epic EP01. Out of scope for now: payments, inventory, online store, marketplace.",
 })
-print("proyecto: ZooMinder Clinic (ZM)")
 
-tareas = {}
-# El tablero viene en data.columns[].tasks; se usa para no duplicar por título.
-tablero = api("GET", f"/task/tasks/{PID}")["data"]
-for col in tablero.get("columns", []):
+existentes = {}
+for col in api("GET", f"/task/tasks/{PID}")["data"].get("columns", []):
     for t in col.get("tasks", []):
-        tareas[t["title"]] = t
+        existentes[t["title"].split(" · ")[0]] = t
 
 def tarea(titulo, descripcion, etiquetas, prioridad="high"):
-    if titulo in tareas:
-        return tareas[titulo]["id"]
-    t = api("POST", f"/task/{PID}", {"title": titulo, "description": descripcion,
-                                     "priority": prioridad, "status": "to-do"})
+    clave = titulo.split(" · ")[0]
+    t = existentes.get(clave)
+    if t:
+        if t["title"] != titulo:
+            api("PUT", f"/task/title/{t['id']}", {"title": titulo})
+        api("PUT", f"/task/description/{t['id']}", {"description": descripcion})
+        ya = {l["name"] for l in t.get("labels", [])}
+        for e in etiquetas:
+            if e not in ya:
+                api("PUT", f"/label/{labels[e]}/task", {"taskId": t["id"]})
+        return t["id"], False
+    t = api("POST", f"/task/{PID}", {"title": titulo, "description": descripcion, "priority": prioridad, "status": "to-do"})
     for e in etiquetas:
-        api("PUT", f"/label/{existentes[e]}/task", {"taskId": t["id"]})
-    tareas[titulo] = t
-    return t["id"]
+        api("PUT", f"/label/{labels[e]}/task", {"taskId": t["id"]})
+    existentes[clave] = t
+    return t["id"], True
 
+relaciones = {(r["sourceTaskId"], r["targetTaskId"], r["relationType"])
+              for r in (lambda x: x.get("data", x) if isinstance(x, dict) else x)(api("GET", f"/task-relation/project/{PID}"))}
 def relacion(origen, destino, tipo):
-    try:
+    if (origen, destino, tipo) not in relaciones:
         api("POST", "/task-relation", {"sourceTaskId": origen, "targetTaskId": destino, "relationType": tipo})
-    except SystemExit as e:
-        if "409" not in str(e): raise
+        relaciones.add((origen, destino, tipo))
 
-# ── 4. Épica ──────────────────────────────────────────────────────────────
-EPICA = tarea("ZM-EP01 · Gestión básica de pacientes y consultas veterinarias", """\
-**Historia:** como médico veterinario, quiero registrar a mis pacientes y sus tutores, gestionar sus consultas y acceder a su historial clínico, para mantener organizada la información médica y facilitar el seguimiento de los tratamientos.
+# ── 4. Epic ───────────────────────────────────────────────────────────────
+EPICA, _ = tarea("ZM-EP01 · Basic patient and consultation management", """\
+**User story:** as a veterinarian, I want to register my patients and their owners, manage their consultations and access their medical history, so that medical information stays organized and treatment follow-up is easier.
 
-## Alcance
-Veterinarias y profesionales · tutores · pacientes · consultas clínicas · historial clínico · tratamientos · agenda básica.
+## Scope
+Clinics and staff · owners · patients · clinical consultations · medical history · treatments · basic scheduling.
 
-**Fuera de alcance (épicas posteriores):** vacunas y recetas (EP02), integración con ZooMinder Pet (EP03), pagos (EP04), inventario (EP05), tienda (EP06), distribuidores (EP07), marketplace (EP08).
+**Out of scope (later epics):** vaccines and prescriptions (EP02), ZooMinder Pet integration (EP03), payments (EP04), inventory (EP05), online store (EP06), distributors (EP07), marketplace (EP08).
 
-## Modelo de dominio inicial
-`Clinic` veterinaria · `User` profesional o administrador · `Owner` tutor · `Patient` paciente · `Appointment` reserva · `Consultation` atención e historial · `Treatment` tratamiento indicado.
+## Initial domain model
+`Clinic` veterinary clinic · `User` staff or administrator · `Owner` pet owner · `Patient` animal patient · `Appointment` booking · `Consultation` clinical visit and history · `Treatment` prescribed treatment.
 
-## Acuerdos entre equipos
-REST + OpenAPI · IDs UUID · JSON · autenticación por tokens · errores en formato estándar · fechas ISO 8601 · entornos development / staging / production · **multi-tenant por veterinaria**. El frontend trabaja con mocks generados del OpenAPI mientras se construye el backend.
+## Team agreements
+REST + OpenAPI · UUID identifiers · JSON · token-based authentication · standardized error format · ISO 8601 dates · development / staging / production environments · **multi-tenant per clinic**. The frontend works against mocks generated from the OpenAPI spec while the backend is being built.
 
-## Plan (estimación inicial, 3 sprints de 2 semanas)
-1. **Fundamentos** — proyecto, autenticación, clínicas, tutores, pacientes; diseño y navegación.
-2. **Gestión clínica** — consultas, historial, tratamientos; ficha del paciente.
-3. **Estabilización** — agenda, seguridad, auditoría, pruebas, despliegue y E2E.
+## Plan (initial estimate, 3 two-week sprints)
+1. **Foundations** — project setup, authentication, clinics, owners, patients; design system and navigation.
+2. **Clinical management** — consultations, medical history, treatments; patient record view.
+3. **Stabilization** — scheduling, security, auditing, testing, deployment and E2E.
 
-## Definition of Done del MVP
-- [ ] Una veterinaria puede registrarse e iniciar sesión.
-- [ ] Un profesional puede registrar un tutor.
-- [ ] Un tutor puede tener múltiples mascotas.
-- [ ] Un profesional puede registrar una consulta.
-- [ ] Las consultas aparecen en el historial del paciente.
-- [ ] Se pueden registrar tratamientos.
-- [ ] Se pueden agendar próximas consultas.
-- [ ] Una veterinaria no puede acceder a datos de otra.
-- [ ] El sistema está desplegado y disponible para una clínica piloto.
-""", ["épica"], "urgent")
+## MVP Definition of Done
+- [ ] A clinic can sign up and log in.
+- [ ] A staff member can register an owner.
+- [ ] An owner can have multiple pets.
+- [ ] A staff member can record a consultation.
+- [ ] Consultations appear in the patient's history.
+- [ ] Treatments can be recorded.
+- [ ] Follow-up appointments can be scheduled.
+- [ ] A clinic cannot access another clinic's data.
+- [ ] The system is deployed and available for a pilot clinic.
+""", ["epic"], "urgent")
 
-# ── 5. Setup inicial: contrato compartido, frontend y backend ─────────────
-CONTRATO = tarea("ZM-00 · Contrato OpenAPI inicial (auth, clínicas, tutores, pacientes)", """\
-Primer acuerdo entre equipos: permite que frontend y backend avancen en paralelo.
+# ── 5. Initial setup: shared contract, frontend and backend ───────────────
+CONTRATO, _ = tarea("ZM-00 · Initial OpenAPI contract (auth, clinics, owners, patients)", """\
+First agreement between teams: lets frontend and backend work in parallel.
 
-- [ ] Esquema OpenAPI 3.1 versionado en el repositorio del backend.
-- [ ] Recursos del Sprint 1: autenticación, `Clinic`, `Owner`, `Patient`.
-- [ ] Formato de error estándar (RFC 9457 *problem+json*) y paginación.
-- [ ] Convenciones: UUID, ISO 8601, nombres en inglés en la API.
-- [ ] Revisado y aprobado por ambos equipos.
+- [ ] Versioned OpenAPI 3.1 spec in the backend repository.
+- [ ] Sprint 1 resources: authentication, `Clinic`, `Owner`, `Patient`.
+- [ ] Standard error format (RFC 9457 *problem+json*) and pagination.
+- [ ] Conventions: UUIDs, ISO 8601, English naming in the API.
+- [ ] Reviewed and approved by both teams.
 """, ["backend", "frontend", "setup"], "urgent")
 
 FE = [
-    ("FE-01.1 · Crear proyecto Next.js", """\
-- [ ] Next.js (última estable) con App Router y TypeScript en modo `strict`.
-- [ ] Gestor de paquetes único (pnpm) y versión de Node fijada (`.nvmrc` / `engines`).
-- [ ] Estructura base: `src/app`, `src/components`, `src/lib`, `src/features`.
-- [ ] README con cómo levantarlo en local.
+    ("FE-01.1 · Create the Next.js project", """\
+- [ ] Next.js (latest stable) with App Router and TypeScript in `strict` mode.
+- [ ] Single package manager (pnpm) and pinned Node version (`.nvmrc` / `engines`).
+- [ ] Base structure: `src/app`, `src/components`, `src/lib`, `src/features`.
+- [ ] README explaining how to run it locally.
 """),
-    ("FE-01.2 · Calidad de código del frontend", """\
-- [ ] ESLint + Prettier con formato al guardar.
-- [ ] Vitest + Testing Library con una prueba de ejemplo.
-- [ ] Alias de imports (`@/…`).
-- [ ] Scripts `lint`, `test`, `build` en `package.json`.
+    ("FE-01.2 · Frontend code quality tooling", """\
+- [ ] ESLint + Prettier, format on save.
+- [ ] Vitest + Testing Library with a sample test.
+- [ ] Import aliases (`@/…`).
+- [ ] `lint`, `test` and `build` scripts in `package.json`.
 """),
-    ("FE-01.3 · Configuración de entornos y cliente de API", """\
-- [ ] Variables de entorno por entorno (development / staging / production) y `.env.example`.
-- [ ] Cliente de API tipado generado desde el OpenAPI (p. ej. `openapi-typescript`).
-- [ ] Mocks del API (MSW) para trabajar sin backend.
+    ("FE-01.3 · Environment config and API client", """\
+- [ ] Per-environment variables (development / staging / production) and `.env.example`.
+- [ ] Typed API client generated from the OpenAPI spec (e.g. `openapi-typescript`).
+- [ ] API mocks (MSW) to work without the backend.
 
-*Bloqueada por ZM-00 (necesita el contrato).*
+*Blocked by ZM-00 (needs the contract).*
 """),
-    ("FE-01.4 · CI del frontend y despliegue de previsualización", """\
-- [ ] Pipeline en cada PR: lint, test y build.
-- [ ] Despliegue de previsualización por PR o entorno de staging.
-- [ ] Rama principal protegida: no se fusiona con el CI en rojo.
+    ("FE-01.4 · Frontend CI and preview deployments", """\
+- [ ] Pipeline on every PR: lint, test and build.
+- [ ] Preview deployment per PR or a staging environment.
+- [ ] Protected main branch: no merging with red CI.
 """),
 ]
 BE = [
-    ("BE-01.1 · Definir stack y crear el repositorio del backend", """\
-- [ ] Decisión de stack registrada (ADR breve: lenguaje, framework, ORM).
-- [ ] Repositorio con estructura por capas o módulos de dominio.
-- [ ] README con cómo levantarlo en local.
+    ("BE-01.1 · Choose the stack and create the backend repository", """\
+- [ ] Stack decision recorded (short ADR: language, framework, ORM).
+- [ ] Repository organized by layers or domain modules.
+- [ ] README explaining how to run it locally.
 """),
-    ("BE-01.2 · Base de datos y migraciones", """\
-- [ ] PostgreSQL con migraciones versionadas desde el primer día.
-- [ ] Claves UUID y marcas `created_at` / `updated_at` en UTC.
-- [ ] Tabla `clinics` y columna `clinic_id` como base del aislamiento multi-tenant.
-- [ ] Datos semilla para desarrollo.
+    ("BE-01.2 · Database and migrations", """\
+- [ ] PostgreSQL with versioned migrations from day one.
+- [ ] UUID keys and `created_at` / `updated_at` timestamps in UTC.
+- [ ] `clinics` table and `clinic_id` column as the basis for multi-tenant isolation.
+- [ ] Seed data for development.
 """),
-    ("BE-01.3 · Esqueleto de la API", """\
-- [ ] Endpoint `/health`.
-- [ ] OpenAPI servido por la API (documentación navegable).
-- [ ] Manejo de errores con el formato acordado en ZM-00.
-- [ ] Logs estructurados y configuración por variables de entorno.
+    ("BE-01.3 · API skeleton", """\
+- [ ] `/health` endpoint.
+- [ ] OpenAPI spec served by the API (browsable docs).
+- [ ] Error handling using the format agreed in ZM-00.
+- [ ] Structured logging and configuration via environment variables.
 """),
-    ("BE-01.4 · Entorno local y CI del backend", """\
-- [ ] Docker Compose para levantar API + base de datos en local.
-- [ ] Pipeline en cada PR: lint, tests y build.
-- [ ] Una prueba de integración de ejemplo contra la base real (no mocks).
+    ("BE-01.4 · Local environment and backend CI", """\
+- [ ] Docker Compose to run API + database locally.
+- [ ] Pipeline on every PR: lint, tests and build.
+- [ ] A sample integration test against a real database (no mocks).
 """),
 ]
 
-ids = {}
+ids, nuevas, actualizadas = {}, 0, 0
 for titulo, desc in FE:
-    ids[titulo] = tarea(titulo, desc, ["frontend", "setup"])
+    ids[titulo.split(" · ")[0]], creada = tarea(titulo, desc, ["frontend", "setup"])
+    nuevas += creada; actualizadas += not creada
 for titulo, desc in BE:
-    ids[titulo] = tarea(titulo, desc, ["backend", "setup"])
+    ids[titulo.split(" · ")[0]], creada = tarea(titulo, desc, ["backend", "setup"])
+    nuevas += creada; actualizadas += not creada
 
 for tid in [CONTRATO, *ids.values()]:
     relacion(EPICA, tid, "subtask")
-relacion(CONTRATO, ids["FE-01.3 · Configuración de entornos y cliente de API"], "blocks")
-relacion(CONTRATO, ids["BE-01.3 · Esqueleto de la API"], "blocks")
-print("creadas:", 1, "épica +", 1 + len(FE) + len(BE), "tareas de setup")
+relacion(CONTRATO, ids["FE-01.3"], "blocks")
+relacion(CONTRATO, ids["BE-01.3"], "blocks")
 
-# ── 6. Lectura de vuelta ──────────────────────────────────────────────────
-rel = api("GET", f"/task-relation/{EPICA}")
-hijos = [r for r in rel if r["relationType"] == "subtask" and r["sourceTaskId"] == EPICA] if isinstance(rel, list) else rel
-print("subtareas de la épica:", len(hijos) if isinstance(hijos, list) else hijos)
-print("espacios:", [w["name"] for w in api("GET", "/workspace")])
+print(f"project: ZooMinder Clinic (ZM) · setup tasks created {nuevas}, updated {actualizadas}")
 print(f"{BASE}/dashboard/workspace/{WID}/project/{PID}/board")
-print("(listado: python3 ver-zoominder.py)")
+print("(listing: python3 ver-zoominder.py)")
