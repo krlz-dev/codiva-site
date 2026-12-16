@@ -47,10 +47,12 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       AUTH_SECRET_FILE: /run/secrets/auth_secret
       NOTIFICATION_SECRET_ENCRYPTION_KEY_FILE: /run/secrets/notification_key
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
     secrets:
       - postgres_password
       - auth_secret
       - notification_key
+      - smtp_password
     ports:
       - "127.0.0.1:5173:5173"
     depends_on:
@@ -80,6 +82,8 @@ secrets:
     file: ./secrets/auth_secret
   notification_key:
     file: ./secrets/notification_key
+  smtp_password:
+    file: ./secrets/smtp_password
 
 volumes:
   postgres_data:

@@ -9,7 +9,8 @@ Basado en la [guía oficial de Docker Compose](https://kaneo.app/docs/core/insta
 | Versión | `2.53.0` (fijada en `.env`, `KANEO_IMAGE_TAG`) |
 | Contenedores | `kaneo` (web + API, puerto `127.0.0.1:5173`), `kaneo-postgres` (PostgreSQL 16, sin puerto publicado) |
 | Datos | volumen `kaneo_postgres_data` |
-| Secretos | `secrets/` (no versionado): `postgres_password`, `auth_secret`, `notification_key` |
+| Secretos | `secrets/` (no versionado): `postgres_password`, `auth_secret`, `notification_key`, `smtp_password` |
+| Cuentas | Carlos (`inf.carlos89@gmail.com`, administrador de la instancia) y Marina (invitada como admin del espacio **Codiva**) |
 | Administrador | `inf.carlos89@gmail.com`; clave en `/root/.secrets/kaneo-admin.env` del servidor principal |
 | Memoria | ~210 MB Kaneo + ~40 MB Postgres (límites 768 / 256 MB) |
 
@@ -19,7 +20,7 @@ Basado en la [guía oficial de Docker Compose](https://kaneo.app/docs/core/insta
 - **Secretos en archivos** (`*_FILE`), como recomienda la guía, y no en `.env`. **No regenerarlos**: un `AUTH_SECRET` nuevo cierra todas las sesiones e invalida tokens; una clave de Postgres nueva ya no coincide con la base.
 - **`TRUSTED_PROXIES`** incluye la puerta de enlace de la red (`172.30.50.1`, subred fija). Sin eso Kaneo ve a todos los usuarios con la misma IP y el límite de intentos los mezcla. Verificado: la sesión registra la IP real del cliente.
 - **Sin almacenamiento de archivos (Silo)**: no se pueden adjuntar archivos ni imágenes a las tareas. Añadirlo cuesta otro contenedor y un subdominio; se hará si hace falta.
-- **Sin SMTP**: no salen correos. Las invitaciones se comparten por enlace y no hay recuperación de contraseña por correo; un administrador la restablece.
+- **Correo saliente** desde `contactos@codiva.cl` (Hostinger), con la contraseña en `secrets/smtp_password`. **Puerto 587 + STARTTLS**: Hetzner bloquea la salida por 465 y 25. Con correo activo salen invitaciones, recuperación de contraseña y notificaciones. Se mantiene el login con contraseña (`DISABLE_EMAIL_OTP_SIGN_IN=true`). Prueba de login: `python3 probar-smtp.py`.
 - Imagen **fijada**, no `latest`: un `pull` no actualiza solo.
 
 ## API y MCP
