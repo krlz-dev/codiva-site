@@ -1,5 +1,9 @@
 # Codiva Edge Proxy
 
+> Hay un segundo servidor (5.222.97.208) con su propio Caddy y el mismo
+> patrón: ver [`../servidor-2/README.md`](../servidor-2/README.md).
+> Ahí vive `board.codiva.cl` (Kaneo).
+
 Single Caddy reverse proxy that terminates TLS for two hostnames on the VPS:
 
 ```text

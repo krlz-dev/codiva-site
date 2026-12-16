@@ -1,0 +1,15 @@
+{
+    email inf.carlos89@gmail.com
+}
+
+# Kaneo: gestor de proyectos. Ver infra/servidor-2/kaneo/README.md
+board.codiva.cl {
+    reverse_proxy 127.0.0.1:5173 {
+        header_up X-Real-IP {remote_host}
+        # Sin búfer: las respuestas en streaming del MCP (/api/mcp) llegan al
+        # momento. Los WebSocket de actualizaciones en vivo Caddy los maneja solo.
+        flush_interval -1
+    }
+
+    encode gzip zstd
+}

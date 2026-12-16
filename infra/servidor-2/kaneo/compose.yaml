@@ -1,0 +1,85 @@
+# Kaneo — board.codiva.cl
+#
+# Gestor de proyectos e incidencias (https://github.com/usekaneo/kaneo).
+# Sigue la guía oficial de Docker Compose, con estas diferencias deliberadas:
+#
+#   · Imagen FIJADA a una versión (no `latest`): un `pull` no actualiza solo.
+#     Para subir de versión: leer las notas, cambiar KANEO_IMAGE_TAG y
+#     `docker compose up -d`. Ver README.
+#   · Puerto solo en 127.0.0.1: lo publica Caddy (codiva-edge) con HTTPS.
+#     Docker se salta ufw; un "5173:5173" quedaría abierto a internet.
+#   · Secretos en archivos (`_FILE`), no en .env, como recomienda la guía.
+#   · Subred fija para que Kaneo pueda confiar en la IP del proxy (TRUSTED_PROXIES)
+#     y ver la IP real del cliente en vez de la puerta de enlace de Docker.
+#   · Límites de memoria: el servidor tiene 2 GB.
+
+name: kaneo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kaneo-postgres
+    environment:
+      POSTGRES_USER: kaneo
+      POSTGRES_DB: kaneo
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [kaneo]
+    mem_limit: 256m
+    # Sin `ports:`: la base solo se alcanza desde la red interna.
+
+  kaneo:
+    image: ghcr.io/usekaneo/kaneo:${KANEO_IMAGE_TAG:?Falta KANEO_IMAGE_TAG en .env}
+    container_name: kaneo
+    env_file: .env
+    environment:
+      POSTGRES_USER: kaneo
+      POSTGRES_DB: kaneo
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      AUTH_SECRET_FILE: /run/secrets/auth_secret
+      NOTIFICATION_SECRET_ENCRYPTION_KEY_FILE: /run/secrets/notification_key
+    secrets:
+      - postgres_password
+      - auth_secret
+      - notification_key
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "--quiet", "--spider", "http://127.0.0.1:5173/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    networks: [kaneo]
+    mem_limit: 768m
+
+networks:
+  kaneo:
+    ipam:
+      config:
+        - subnet: 172.30.50.0/24
+          gateway: 172.30.50.1
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  auth_secret:
+    file: ./secrets/auth_secret
+  notification_key:
+    file: ./secrets/notification_key
+
+volumes:
+  postgres_data:
