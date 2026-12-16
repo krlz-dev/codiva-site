@@ -66,9 +66,13 @@ api("PUT", f"/project/{PID}", {
 })
 
 existentes = {}
-for col in api("GET", f"/task/tasks/{PID}")["data"].get("columns", []):
+tablero = api("GET", f"/task/tasks/{PID}")["data"]
+for col in tablero.get("columns", []):
     for t in col.get("tasks", []):
         existentes[t["title"].split(" · ")[0]] = t
+# Backlog (status «planned») lives outside the board columns.
+for t in tablero.get("plannedTasks", []) or []:
+    existentes[t["title"].split(" · ")[0]] = t
 
 def tarea(titulo, descripcion, etiquetas, prioridad="high"):
     clave = titulo.split(" · ")[0]
@@ -82,7 +86,7 @@ def tarea(titulo, descripcion, etiquetas, prioridad="high"):
             if e not in ya:
                 api("PUT", f"/label/{labels[e]}/task", {"taskId": t["id"]})
         return t["id"], False
-    t = api("POST", f"/task/{PID}", {"title": titulo, "description": descripcion, "priority": prioridad, "status": "to-do"})
+    t = api("POST", f"/task/{PID}", {"title": titulo, "description": descripcion, "priority": prioridad, "status": "planned"})
     for e in etiquetas:
         api("PUT", f"/label/{labels[e]}/task", {"taskId": t["id"]})
     existentes[clave] = t
