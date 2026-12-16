@@ -104,6 +104,7 @@ tubewords.com, www.tubewords.com {
 # except /v1/health requires a bearer token.
 # ---------------------------------------------------------------------------
 
+
 chat.codiva.cl {
     reverse_proxy 127.0.0.1:8800 {
         header_up X-Real-IP {remote_host}
@@ -206,3 +207,37 @@ registro y panel de administración para el dueño.</p>
     encode gzip zstd
 }
 
+# ---------------------------------------------------------------------------
+# zoo-minder.com — sitio público de ZooMinder
+#
+# Migrado desde Fly.io el 2026-10-22. El contenedor zoominder-web-app corre
+# en 127.0.0.1:8026 con su propia base de datos (zoominder-web-db).
+#
+# OJO: api.zoo-minder.com NO se toca aquí. Ya apunta a este servidor y la
+# sirve otro contenedor (zoominder-api-prod, 8090) para la app móvil. Son
+# dos servicios distintos del mismo dominio.
+#
+# Next.js resuelve el idioma por middleware: la raíz redirige a /es o /en
+# según el Accept-Language. Por eso NO hay redir aquí — hacerlo pisaría esa
+# negociación y forzaría un idioma a todo el mundo.
+# ---------------------------------------------------------------------------
+
+zoo-minder.com, www.zoo-minder.com {
+    reverse_proxy 127.0.0.1:8026 {
+        header_up X-Real-IP {remote_host}
+        # Next lee estas cabeceras para generar URLs absolutas correctas en
+        # el sitemap y las etiquetas canonical. Sin ellas escribe
+        # http://localhost:3000 en producción.
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+    }
+
+    encode gzip zstd
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}
